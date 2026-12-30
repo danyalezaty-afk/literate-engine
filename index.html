@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dany Social</title>
+<style>
+body{margin:0;background:#101827;color:white;font-family:Tahoma;text-align:center}
+header{background:#18263b;padding:22px}
+h1,h2{color:#38d9a9}
+main{max-width:500px;margin:25px auto;padding:15px}
+.card{background:#1c2b41;padding:20px;border-radius:14px;margin-bottom:18px}
+input,button{width:100%;padding:13px;margin:8px 0;border:0;border-radius:8px;box-sizing:border-box}
+input{background:#101827;color:white;border:1px solid #40536d}
+button{background:#38d9a9;font-weight:bold}
+#message{color:#ffd479}
+</style>
+</head>
+<body>
+<header>
+<h1>Dany Social</h1>
+<p>شبکه اجتماعی دوستان</p>
+</header>
+<main>
+<div class="card">
+<h2>ورود و ثبت‌نام</h2>
+<input id="email" type="email" placeholder="ایمیل">
+<input id="password" type="password" placeholder="رمز عبور">
+<button onclick="signup()">ساخت حساب</button>
+<button onclick="login()">ورود</button>
+<button onclick="logout()">خروج</button>
+<p id="message"></p>
+<p id="account"></p>
+</div>
+<div class="card">
+<h2>به Dany Social خوش آمدید</h2>
+<p>امکانات شبکه اجتماعی در حال تکمیل است.</p>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db=window.supabase.createClient(
+"https://clnnvujgthwuprbisrpn.supabase.co",
+"sb_publishable_5xQTeGh_Yk4RssVL0TXhKw_gf5v9eqW"
+);
+const msg=document.getElementById("message");
+async function signup(){
+const email=document.getElementById("email").value.trim();
+const password=document.getElementById("password").value;
+const {data,error}=await db.auth.signUp({email,password});
+msg.textContent=error?error.message:"حساب ساخته شد؛ ایمیل را برای تأیید بررسی کن.";
+}
+async function login(){
+const email=document.getElementById("email").value.trim();
+const password=document.getElementById("password").value;
+const {data,error}=await db.auth.signInWithPassword({email,password});
+msg.textContent=error?error.message:"ورود موفق بود.";
+if(data.user)document.getElementById("account").textContent="کاربر: "+data.user.email;
+}
+async function logout(){
+const {error}=await db.auth.signOut();
+msg.textContent=error?error.message:"خروج انجام شد.";
+document.getElementById("account").textContent="";
+}
+db.auth.getSession().then(({data})=>{
+if(data.session)document.getElementById("account").textContent="کاربر: "+data.session.user.email;
+});
+</script>
+</body>
+</html>
