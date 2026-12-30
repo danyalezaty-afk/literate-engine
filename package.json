@@ -1,0 +1,17 @@
+{
+  "name": "dany-social",
+  "version": "1.0.1",
+  "private": true,
+  "scripts": {
+    "build": "mkdir -p www && cp index.html manifest.json sw.js dany-social-icon.svg www/",
+    "test": "node scripts/smoke-test.js"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/push-notifications": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
