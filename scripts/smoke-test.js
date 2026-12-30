@@ -1,0 +1,59 @@
+"use strict";
+const fs = require("node:fs");
+const vm = require("node:vm");
+const html = fs.readFileSync("index.html", "utf8");
+const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  .filter((m) => !/\bsrc\s*=/.test(m[1]))
+  .map((m) => m[2]).filter((s) => s.trim());
+if (!scripts.length) throw new Error("No inline application scripts found.");
+scripts.forEach((s, i) => new vm.Script(s, { filename: "index-inline-" + i + ".js" }));
+const required = [
+ "createClient","flowType:\"pkce\"","persistSession:true","autoRefreshToken:true",
+ "async function publish","posts-media","avatars","media_url","async function loadFeed",
+ "async function saveProfile","async function loadNotifications","async function startVoice",
+ "async function sendVoice","audio_url","async function loadChat","messages-media",
+ "async function joinCall","async function startCall","initializeCallListeners","subscribeCallChannel",
+ "id=\"danyIncomingCall\"","async function showIncomingCall","async function acceptIncomingCall","async function declineIncomingCall","function startDanyTone","pushNotificationReceived","element.play?.()","el.playsInline=true",
+ "livekit-token","showAvatarPreview","dany-image-viewer",
+ "async function loadDanyStories","profile_visibility","device_push_tokens",
+ "class=\"dany-bottom-nav\"","id=\"updates\"","id=\"communities\"","id=\"calls\"","async function loadCallsPage","async function startCallFromList",
+ "Failed call channel cleanup","delete callSignalChannels[conversationId]","delete callSignalReady[conversationId]",
+ "تماس آغاز نشد","feed-load-error","تلاش دوباره","بیش از ۸ ثانیه طول کشید"
+];
+for (const marker of required) if (!html.includes(marker)) throw new Error("Missing app feature marker: " + marker);
+if (/service_role|SUPABASE_SERVICE_ROLE_KEY/i.test(html)) throw new Error("Server-only Supabase credential found in browser code.");
+if (html.includes('confirm("تماس "')) throw new Error("Blocking confirm() cannot be used for incoming calls.");
+if (!html.includes('id="danyIncomingCall"') || !html.includes('onclick="acceptIncomingCall()"') || !html.includes('onclick="declineIncomingCall()"')) throw new Error("Incoming call answer/reject UI is incomplete.");
+if (!html.includes('function startDanyTone') || !html.includes('AudioContext')) throw new Error("Incoming/outgoing call ringtone is missing.");
+if (!html.includes('pushNotificationReceived')) throw new Error("Foreground incoming call push handler is missing.");
+if (!html.includes('element.autoplay=true') || !html.includes('el.playsInline=true')) throw new Error("LiveKit audio/video autoplay and local preview handling is missing.");
+
+const chatStart = html.indexOf('<section id="chatPanel"');
+const chatEnd = html.indexOf("</section>", chatStart);
+const profileStart = html.indexOf('<div id="profile"');
+const profileEnd = html.indexOf('<div id="search"', profileStart);
+if (chatStart < 0 || chatEnd < 0 || !html.slice(chatStart, chatEnd).includes("chat-call-actions")) throw new Error("Call controls must remain inside private chat.");
+if (profileStart < 0 || profileEnd < 0 || /startCall|تماس صوتی|تماس تصویری/.test(html.slice(profileStart, profileEnd))) throw new Error("Call controls must not appear on the profile page.");
+const serviceWorker = fs.readFileSync("sw.js", "utf8");
+if (!serviceWorker.includes("dany-social-shell-v8")) throw new Error("Mobile cache version was not invalidated.");
+if (/nova/i.test(html)) throw new Error("Legacy Nova-prefixed code remains in the application.");
+const migration = fs.readFileSync("supabase/migrations/20261228130000_enforce_profile_visibility.sql", "utf8");
+for (const marker of ["posts_public_read","comments_public_read","comments_insert_own","likes_public_read","likes_insert_own","Stories visible to permitted profile viewers","Users add own interactions to visible stories","profile_visibility","begin;","commit;"]) {
+ if (!migration.toLowerCase().includes(marker.toLowerCase())) throw new Error("Privacy migration missing: " + marker);
+}
+const callMigration = fs.readFileSync("supabase/migrations/20261227151636_secure_call_realtime_broadcasts.sql", "utf8");
+for (const marker of ["call participants can receive broadcasts","call participants can send broadcasts","realtime.topic() = 'call:'","auth.uid()","c.user_one","c.user_two"]) {
+ if (!callMigration.includes(marker)) throw new Error("Call authorization migration missing: " + marker);
+}
+if (!html.includes('db.channel("call:"+conversationId') && !html.includes('db.channel("call:" + conversationId')) {
+ throw new Error("Call client topic does not match the RLS-protected call topic.");
+}
+const reference = fs.readFileSync("supabase/SCHEMA_REFERENCE.md", "utf8");
+if (!reference.includes("46 tables") || !reference.includes("Read-only reference")) throw new Error("Live schema reference missing or stale.");
+const legacy = fs.readFileSync("supabase-schema.sql", "utf8");
+if (!/DEPRECATED[\s\S]*DO NOT RUN/i.test(legacy)) throw new Error("Historical schema must warn against replay.");
+console.log("Dany Social smoke tests passed: JS syntax, core integrations, browser-secret guard, schema reference, privacy migration, and private call authorization, WhatsApp-style navigation, and Nova removal.");
+
+if (/danyShareSheet|closeDanyShareSheet|dany-share-backdrop|dany-share-sheet/.test(html)) throw new Error("Legacy custom share sheet remains.");
+if (!html.includes('navigator.share({title:"Dany Social"')) throw new Error("Native share flow is missing.");
+if (!html.includes("dany-compact-ui-cleanup-v8")) throw new Error("Compact mobile UI styles are missing.");
