@@ -1,0 +1,6 @@
+-- DEPRECATED: historical bootstrap schema; it does not match the live production database.
+-- DO NOT RUN this file against the existing Supabase project.
+-- The production database already contains data and additional tables, columns, policies,
+-- functions, triggers, and migrations. Replaying this historical file is unsafe and incomplete.
+-- Read the current, read-only schema snapshot at: supabase/SCHEMA_REFERENCE.md
+-- All future database changes must be additive migrations under supabase/migrations/.
