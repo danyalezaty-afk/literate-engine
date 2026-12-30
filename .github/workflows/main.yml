@@ -1,0 +1,164 @@
+name: Dany Social Android APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "webrtc-calls.js"
+      - "manifest.json"
+      - "sw.js"
+      - "dany-social-icon.svg"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "google-services.json"
+      - "scripts/**"
+      - "supabase/functions/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/main.yml"
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "webrtc-calls.js"
+      - "manifest.json"
+      - "sw.js"
+      - "dany-social-icon.svg"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "google-services.json"
+      - "scripts/**"
+      - "supabase/functions/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/main.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Dany Social debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Check web entry point
+        run: |
+          test -s index.html || { echo "::error::index.html is missing or empty"; exit 1; }
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "22"
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Verify Java toolchain
+        run: java --version
+      - name: Configure Android SDK
+        run: |
+          if [ -z "$ANDROID_HOME" ]; then
+            echo "::error::ANDROID_HOME is not configured on this runner"
+            exit 1
+          fi
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null || true
+      - name: Install Android SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run app smoke tests
+        run: npm test
+      - name: Validate Capacitor config
+        run: |
+          node -e "const c=require('./capacitor.config.json'); if(c.appId!=='com.danysocial.app'||c.webDir!=='www') throw new Error('Unexpected Capacitor config')"
+      - name: Prepare web assets
+        run: |
+          rm -rf www
+          mkdir -p www
+          cp index.html webrtc-calls.js manifest.json sw.js dany-social-icon.svg www/
+          test -s www/index.html
+          test -s www/webrtc-calls.js
+          test -s www/manifest.json
+          test -s www/sw.js
+          test -s www/manifest.json
+          test -s www/sw.js
+      - name: Add Android platform
+        run: npx cap add android
+      - name: Configure Firebase for Android
+        run: |
+          test -s google-services.json || { echo "::error::google-services.json is missing"; exit 1; }
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = json.loads(Path("google-services.json").read_text())
+          clients = config.get("client", [])
+          if not clients or clients[0].get("client_info", {}).get("android_client_info", {}).get("package_name") != "com.danysocial.app":
+              raise SystemExit("Firebase package name must be com.danysocial.app")
+          Path("android/app/google-services.json").write_text(json.dumps(config, indent=2) + "\n")
+          root_gradle = Path("android/build.gradle")
+          root_text = root_gradle.read_text()
+          if "com.google.gms:google-services" not in root_text:
+              root_text = """buildscript {
+              repositories { google(); mavenCentral() }
+              dependencies { classpath 'com.google.gms:google-services:4.4.2' }
+          }
+          """ + root_text
+              root_gradle.write_text(root_text)
+          app_gradle = Path("android/app/build.gradle")
+          app_text = app_gradle.read_text()
+          if "com.google.gms.google-services" not in app_text:
+              app_gradle.write_text(app_text + "\napply plugin: 'com.google.gms.google-services'\n")
+          print("Firebase Android configuration installed.")
+          PY
+      - name: Add Android calling permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest = path.read_text()
+          permissions = [
+              "android.permission.INTERNET",
+              "android.permission.CAMERA",
+              "android.permission.RECORD_AUDIO",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+              "android.permission.POST_NOTIFICATIONS",
+          ]
+          root_start = manifest.find("<manifest")
+          if root_start < 0:
+              raise SystemExit("Invalid AndroidManifest.xml: manifest root not found")
+          insert_at = manifest.find(">", root_start)
+          if insert_at < 0:
+              raise SystemExit("Invalid AndroidManifest.xml: manifest root is incomplete")
+          insert_at += 1
+          additions = []
+          for permission in permissions:
+              if f'android:name="{permission}"' not in manifest:
+                  additions.append(f'    <uses-permission android:name="{permission}" />')
+          if additions:
+              manifest = manifest[:insert_at] + "\n" + "\n".join(additions) + manifest[insert_at:]
+          path.write_text(manifest)
+          print("Android camera and microphone permissions configured.")
+          PY
+      - name: Sync Android
+        run: npx cap sync android
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --version
+          ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Dany-Social-Android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
